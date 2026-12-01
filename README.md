@@ -1,5 +1,13 @@
 # MilkyNoti
 
+> <img width="480" height="480" alt="应用内通知查看" src="https://github.com/user-attachments/assets/d646806e-23dd-4ad7-b954-ceb9be123c81" />
+>
+> *应用内通知查看*
+>
+> <img width="480" height="480" alt="转发至手表系统通知中心效果（Android AOSP HyperOS）" src="https://github.com/user-attachments/assets/c2fbe010-68bf-42b9-9185-b12af5c107a6" />
+>
+> *转发至手表系统通知中心效果（Android AOSP HyperOS）*
+
 把手表的通知栏变成手机通知中心的延伸。
 
 MilkyNoti 通过低功耗蓝牙（BLE）把 Android 手机的通知镜像到独立 Android 手表，并允许在手表上清除通知、在手机上打开应用。整个链路端到端加密，不依赖 Google 移动服务，也不需要 Wear OS 的系统级通知桥接——适合没有 Wear OS 服务的手表或希望完全掌控数据链路的用户。

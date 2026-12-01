@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wear_app_name">MilkyNoti</string>
+    <string name="tile_label">MilkyNoti</string>
+    <string name="wear_channel_name">MilkyNoti连接</string>
+    <string name="wear_mirrored_channel_name">手机通知</string>
+    <string name="wear_mirrored_channel_sound_vibration">手机通知（响铃和震动）</string>
+    <string name="wear_mirrored_channel_sound">手机通知（仅响铃）</string>
+    <string name="wear_mirrored_channel_vibration">手机通知（仅震动）</string>
+    <string name="wear_mirrored_channel_silent">手机通知（静音）</string>
+    <string name="wear_mirrored_channel_desc">来自手机并镜像到手表的通知</string>
+    <string name="wear_action_dismiss">清除</string>
+</resources>

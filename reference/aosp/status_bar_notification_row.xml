@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  AOSP reference: platform/frameworks/base
+  packages/SystemUI/res/layout/status_bar_notification_row.xml (main branch)
+  Downloaded 2026-12-01 from
+  https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/packages/SystemUI/res/layout/status_bar_notification_row.xml?format=TEXT
+
+  Decoded from base64 (license header omitted). Reference for notification row
+  composition: full-width clickable row, 48dp action hit target, separate
+  expanded/public content views.
+-->
+<com.android.systemui.statusbar.notification.row.ExpandableNotificationRow
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/expandableNotificationRow"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:focusable="true"
+    android:clickable="true">
+
+    <com.android.systemui.statusbar.notification.row.NotificationBackgroundView
+        android:id="@+id/backgroundNormal"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:duplicateParentState="true" />
+
+    <com.android.systemui.statusbar.notification.row.NotificationBackgroundView
+        android:id="@+id/backgroundDimmed"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:duplicateParentState="true" />
+
+    <com.android.systemui.statusbar.notification.row.NotificationContentView
+        android:id="@+id/expanded"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:minHeight="@dimen/notification_content_min_height"
+        android:gravity="center_vertical" />
+
+    <com.android.systemui.statusbar.notification.row.NotificationContentView
+        android:id="@+id/expandedPublic"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content" />
+
+    <Button
+        android:id="@+id/veto"
+        android:layout_width="48dp"
+        android:layout_height="0dp"
+        android:gravity="end"
+        android:layout_marginEnd="-80dp"
+        android:background="@null"
+        android:paddingEnd="8dp"
+        android:paddingStart="8dp" />
+
+    <ViewStub
+        android:id="@+id/child_container_stub"
+        android:inflatedId="@+id/notification_children_container"
+        android:layout="@layout/notification_children_container"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content" />
+
+    <ViewStub
+        android:id="@+id/notification_guts_stub"
+        android:inflatedId="@+id/notification_guts"
+        android:layout="@layout/notification_guts"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content" />
+
+    <com.android.systemui.statusbar.notification.FakeShadowView
+        android:id="@+id/fake_shadow"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+</com.android.systemui.statusbar.notification.row.ExpandableNotificationRow>

@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  AOSP reference: platform/frameworks/base
+  packages/SystemUI/res/layout/notification_2025_hybrid.xml (main branch)
+  Downloaded 2026-12-01 from
+  https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/packages/SystemUI/res/layout/notification_2025_hybrid.xml?format=TEXT
+
+  Decoded from base64 (license header omitted). Reference for the watch card:
+  app/title row + body row, 12dp trailing padding and 4dp text gap.
+-->
+<com.android.systemui.statusbar.notification.row.HybridNotificationView
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:gravity="bottom|start"
+    android:paddingStart="@*android:dimen/notification_2025_content_margin_start"
+    android:paddingEnd="12dp">
+
+    <TextView
+        android:id="@+id/notification_title"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:paddingEnd="4dp"
+        android:textAppearance="@*android:style/TextAppearance.DeviceDefault.Notification.Title" />
+
+    <TextView
+        android:id="@+id/notification_text"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingEnd="4dp"
+        android:textAppearance="@*android:style/Widget.DeviceDefault.Notification.Text" />
+</com.android.systemui.statusbar.notification.row.HybridNotificationView>

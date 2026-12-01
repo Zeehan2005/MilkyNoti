@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">MilkyNoti</string>
+    <string name="bridge_channel_name">MilkyNoti服务</string>
+    <string name="bridge_channel_desc">保持手机与手表的加密连接</string>
+</resources>

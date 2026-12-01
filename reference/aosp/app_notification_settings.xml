@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  AOSP reference: platform/packages/apps/Settings
+  res/xml/app_notification_settings.xml (main branch)
+  Downloaded 2026-12-01 from
+  https://android.googlesource.com/platform/packages/apps/Settings/+/refs/heads/main/res/xml/app_notification_settings.xml?format=TEXT
+
+  Decoded from base64. Only the structural skeleton is kept here; the full
+  upstream file has many more preference nodes. Used as the layout reference
+  for phone MainScreen: header -> master switch -> categories -> link -> footer.
+-->
+<PreferenceScreen
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    android:key="app_notifications"
+    android:title="@string/notifications_title">
+
+    <LayoutPreference
+        android:key="pref_app_header"
+        android:layout="@layout/settings_entity_header"
+        android:selectable="false" />
+
+    <SettingsMainSwitchPreference android:key="block" />
+
+    <Preference android:key="block_desc" />
+
+    <PreferenceCategory
+        android:key="conversations"
+        android:title="@string/conversations_category_title" />
+
+    <PreferenceCategory android:key="bundles" />
+
+    <PreferenceCategory
+        android:key="channels"
+        android:layout="@layout/empty_view" />
+
+    <Preference
+        android:key="more"
+        android:title="@string/no_recent_channels"
+        android:icon="@drawable/ic_expand" />
+
+    <RestrictedSwitchPreference
+        android:key="allow_sound"
+        android:title="@string/allow_interruption"
+        android:summary="@string/allow_interruption_summary" />
+
+    <RestrictedListPreference
+        android:key="visibility_override"
+        android:title="@string/app_notification_visibility_override_title" />
+
+    <RestrictedSwitchPreference
+        android:key="bypass_dnd"
+        android:title="@string/app_notification_override_dnd_title"
+        android:summary="@string/app_notification_override_dnd_summary" />
+
+    <RestrictedSwitchPreference
+        android:key="badge"
+        android:title="@string/notifications_badge_title"
+        android:icon="@drawable/ic_notification_dot"
+        android:order="10001" />
+
+    <Preference
+        android:key="app_link"
+        android:title="@string/app_settings_link"
+        android:order="1003" />
+
+    <FooterPreference
+        android:key="deleted"
+        android:icon="@drawable/ic_trash_can"
+        android:order="8000" />
+</PreferenceScreen>

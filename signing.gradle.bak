@@ -1,0 +1,7 @@
+// 复制为 signing.gradle 后填入真实路径和密码。此模板可提交，不含密钥。
+ext {
+    signingStoreFile = rootProject.file("example")
+    signingStorePassword = "example"
+    signingKeyAlias = "example"
+    signingKeyPassword = "example"
+}

@@ -6,6 +6,9 @@ plugins {
 val appVersionName = providers.gradleProperty("milky.versionName").get()
 val appVersionCode = providers.gradleProperty("milky.versionCode").get().toInt()
 
+val hasSigningConfig = rootProject.extra.has("signingStoreFile")
+fun signingProperty(name: String): String = rootProject.extra[name].toString()
+
 android {
     namespace = "io.github.zeehan2005.milkynoti.phone"
     compileSdk = 37
@@ -25,6 +28,24 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     buildFeatures { compose = true }
+
+    signingConfigs {
+        if (hasSigningConfig) {
+            create("release") {
+                storeFile = rootProject.file(signingProperty("signingStoreFile"))
+                storePassword = signingProperty("signingStorePassword")
+                keyAlias = signingProperty("signingKeyAlias")
+                keyPassword = signingProperty("signingKeyPassword")
+            }
+        }
+    }
+    buildTypes {
+        named("release") {
+            if (hasSigningConfig) {
+                signingConfig = signingConfigs.getByName("release")
+            }
+        }
+    }
 }
 
 androidComponents {

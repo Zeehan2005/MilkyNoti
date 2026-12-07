@@ -17,7 +17,10 @@ build/
 
 # ===== 本地配置（含机器路径与签名信息，严禁提交） =====
 local.properties
+signing.gradle
+signing.gradle.kts
 signing.properties
+signing.properties.*
 keystore.properties
 *.jks
 *.keystore

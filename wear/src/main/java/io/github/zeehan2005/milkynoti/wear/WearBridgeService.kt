@@ -2,6 +2,7 @@ package io.github.zeehan2005.milkynoti.wear
 
 import android.Manifest
 import android.app.Notification
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
@@ -28,11 +29,15 @@ class WearBridgeService : Service() {
     override fun onCreate() {
         super.onCreate()
         createChannel()
-        startForeground(2001, foregroundNotification())
+        startForeground(NOTIFICATION_ID, foregroundNotification(WearState.connection.value))
         central = BleCentral(this)
         mirrored = MirroredNotifications(this).also { it.ensureChannels() }
         active = this
         central.start()
+
+        scope.launch {
+            WearState.connection.collect { state -> updateForegroundNotification(state) }
+        }
 
         scope.launch {
             WearBus.outbound.collect { central.sendAction(it) }
@@ -106,23 +111,29 @@ class WearBridgeService : Service() {
         )
     }
 
-    private fun foregroundNotification(): Notification {
+    private fun foregroundNotification(state: String): Notification {
         val open = Intent(this, WearMainActivity::class.java)
         val pending = PendingIntent.getActivity(
             this, 0, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         return Notification.Builder(this, CHANNEL)
             .setContentTitle(getString(R.string.wear_app_name))
-            .setContentText(getString(R.string.wear_app_name) + " 运行中")
+            .setContentText(state)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentIntent(pending)
             .setOngoing(true)
             .build()
     }
 
+    private fun updateForegroundNotification(state: String) {
+        val manager = getSystemService(NotificationManager::class.java) ?: return
+        manager.notify(NOTIFICATION_ID, foregroundNotification(state))
+    }
+
     companion object {
         private const val TAG = "WearBridgeService"
         private const val CHANNEL = "wear_bridge"
+        private const val NOTIFICATION_ID = 2001
 
         private var active: WearBridgeService? = null
 

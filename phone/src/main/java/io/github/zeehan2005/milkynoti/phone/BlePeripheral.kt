@@ -42,7 +42,10 @@ import java.security.spec.X509EncodedKeySpec
 import kotlin.math.ceil
 
 @Suppress("DEPRECATION")
-class BlePeripheral(private val context: Context) {
+class BlePeripheral(
+    private val context: Context,
+    private val onLinkStateChange: (String) -> Unit,
+) {
 
     private val manager = context.getSystemService(BluetoothManager::class.java)
     private val adapter: BluetoothAdapter? = manager?.adapter
@@ -70,7 +73,10 @@ class BlePeripheral(private val context: Context) {
 
     fun start() {
         if (server != null) return
-        val manager = manager ?: return
+        val manager = manager ?: run {
+            onLinkStateChange("蓝牙不可用")
+            return
+        }
         server = try {
             manager.openGattServer(context, gattCallback)
         } catch (e: SecurityException) {
@@ -126,7 +132,11 @@ class BlePeripheral(private val context: Context) {
         }
         Log.d(TAG, "addService result=$result")
 
-        val advertiser = adapter?.bluetoothLeAdvertiser ?: return
+        val advertiser = adapter?.bluetoothLeAdvertiser ?: run {
+            onLinkStateChange("蓝牙不可用")
+            return
+        }
+        onLinkStateChange("等待手表连接")
         val settings = AdvertiseSettings.Builder()
             .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY)
             .setConnectable(true)
@@ -144,6 +154,7 @@ class BlePeripheral(private val context: Context) {
 
             override fun onStartFailure(errorCode: Int) {
                 Log.w(TAG, "advertising failed: $errorCode")
+                onLinkStateChange("广播失败：$errorCode")
             }
         }
         advertiser.startAdvertising(settings, data, advertiseCallback)
@@ -163,6 +174,7 @@ class BlePeripheral(private val context: Context) {
         }
         server = null
         connectedDevice = null
+        onLinkStateChange("未连接")
     }
 
     /** 忘记设备时丢弃当前会话并断开链路，防止手表继续用旧密钥恢复会话。 */
@@ -180,6 +192,7 @@ class BlePeripheral(private val context: Context) {
             }
         }
         connectedDevice = null
+        onLinkStateChange("等待手表连接")
     }
 
     /** 用户在手机上确认指纹后调用。 */
@@ -192,6 +205,7 @@ class BlePeripheral(private val context: Context) {
         }
         session = SessionState(pendingSessionId, key)
         rxCounter = 0
+        onLinkStateChange("已连接 - 通知会同步到手表")
         pendingPeerPublic?.let { PhoneIdentity.savePeerPublic(context, it) }
         val message = BridgeMessage.PairConfirm(fingerprint, pendingSessionId)
         Log.d(TAG, "confirmPairing fp=$fingerprint session=$pendingSessionId")
@@ -277,11 +291,13 @@ class BlePeripheral(private val context: Context) {
                 // 记住已识别的手表，下次由手表直接按此地址回连。
                 scope.launch { preferences.setPeerAddress(device.address) }
                 Log.d(TAG, "connected device=${device.address}")
+                onLinkStateChange("正在协商会话")
             } else if (newState == BluetoothGatt.STATE_DISCONNECTED) {
                 if (connectedDevice == device) connectedDevice = null
                 session = null
                 pendingFingerprint = null
                 pendingKey = null
+                onLinkStateChange("等待手表连接")
             }
         }
 
@@ -355,6 +371,7 @@ class BlePeripheral(private val context: Context) {
         rxCounter = 0
         pendingFingerprint = null
         pendingKey = null
+        onLinkStateChange("已连接 - 通知会同步到手表")
         notify(BleUuids.CTRL, MessageCodec.encode(BridgeMessage.SessionResumeAck(sessionId)))
         Log.d(TAG, "session resumed id=$sessionId")
         // 重连期间产生的新通知需要补发，手表端会在 SyncStart 时清掉旧镜像。
@@ -374,6 +391,7 @@ class BlePeripheral(private val context: Context) {
         pendingKey = key
         pendingFingerprint = offer.fingerprint
         pendingSessionId = (System.nanoTime() and Int.MAX_VALUE.toLong()).toInt()
+        onLinkStateChange("等待配对确认")
         Log.d(TAG, "watch offer fp=${offer.fingerprint}, sending phone offer")
         notify(
             BleUuids.PAIR,

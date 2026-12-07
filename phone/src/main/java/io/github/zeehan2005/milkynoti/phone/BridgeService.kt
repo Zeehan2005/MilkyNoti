@@ -1,6 +1,7 @@
 package io.github.zeehan2005.milkynoti.phone
 
 import android.app.Notification
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.ComponentName
@@ -16,6 +17,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
@@ -23,14 +25,18 @@ class BridgeService : Service() {
 
     private val job = SupervisorJob()
     private val scope = CoroutineScope(Dispatchers.Default + job)
+    private val linkState = MutableStateFlow("等待手表连接")
     private lateinit var peripheral: BlePeripheral
 
     override fun onCreate() {
         super.onCreate()
         NotificationHelper.createChannel(this)
-        startForeground(NOTIFICATION_ID, foregroundNotification())
-        peripheral = BlePeripheral(this).also { it.start() }
+        startForeground(NOTIFICATION_ID, foregroundNotification(linkState.value))
+        peripheral = BlePeripheral(this, ::onLinkStateChange).also { it.start() }
         active = this
+        scope.launch {
+            linkState.collect { state -> updateForegroundNotification(state) }
+        }
         scope.launch {
             BridgeBus.outbound.collect { message ->
                 peripheral.send(message)
@@ -63,7 +69,11 @@ class BridgeService : Service() {
         super.onDestroy()
     }
 
-    private fun foregroundNotification(): Notification {
+    private fun onLinkStateChange(state: String) {
+        linkState.value = state
+    }
+
+    private fun foregroundNotification(state: String): Notification {
         val open = Intent(this, MainActivity::class.java)
         val pending = PendingIntent.getActivity(
             this,
@@ -73,11 +83,16 @@ class BridgeService : Service() {
         )
         return Notification.Builder(this, NotificationHelper.CHANNEL_ID)
             .setContentTitle(getString(R.string.app_name))
-            .setContentText(getString(R.string.app_name) + " 运行中")
+            .setContentText(state)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentIntent(pending)
             .setOngoing(true)
             .build()
+    }
+
+    private fun updateForegroundNotification(state: String) {
+        val manager = getSystemService(NotificationManager::class.java) ?: return
+        manager.notify(NOTIFICATION_ID, foregroundNotification(state))
     }
 
     companion object {

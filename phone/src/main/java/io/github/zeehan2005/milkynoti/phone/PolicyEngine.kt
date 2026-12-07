@@ -121,7 +121,7 @@ class PolicyEngine(private val context: Context, private val prefs: BridgePrefs)
 
         return AlertProfile(
             pattern = if (vibrationEnabled) pattern else emptyList(),
-            sound = if (soundEnabled) channel?.sound?.toString() else null,
+            sound = if (soundEnabled) channel.sound?.toString() else null,
             // -1 表示持续到用户停止（来电/闹钟）；普通通知只播一次，避免关不掉。
             repeat = if (isCritical) -1 else 0,
             ackRequired = isCritical,

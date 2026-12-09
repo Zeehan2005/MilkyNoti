@@ -18,7 +18,7 @@ android {
     defaultConfig {
         applicationId = "io.github.zeehan2005.milkynoti.wear"
         minSdk = 26
-        targetSdk = 36
+        targetSdk = 37
         versionCode = appVersionCode
         versionName = appVersionName
     }
@@ -60,11 +60,11 @@ dependencies {
     implementation("androidx.wear.compose:compose-foundation:1.7.2")
     implementation("androidx.wear.compose:compose-navigation:1.7.2")
     implementation("androidx.navigation:navigation-compose:2.10.2")
-    implementation("androidx.activity:activity-compose:1.9.3")
+    implementation("androidx.activity:activity-compose:1.13.0")
     implementation("androidx.compose.material:material-icons-core")
     implementation("androidx.compose.ui:ui")
-    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
-    implementation("androidx.core:core-ktx:1.15.0")
+    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.11.1")
+    implementation("androidx.core:core-ktx:1.19.1")
     implementation("androidx.wear.tiles:tiles:1.6.2")
     implementation("androidx.wear.tiles:tiles-material:1.6.2")
 }

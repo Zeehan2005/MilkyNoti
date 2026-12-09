@@ -12,7 +12,7 @@ android {
 }
 
 dependencies {
-    implementation("org.jetbrains.kotlinx:kotlinx-serialization-cbor:1.7.3")
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-cbor:1.13.0")
 }
 
 // AGP 未声明 bundle*LocalLintAar 对 check*AarMetadata 的依赖，却把其输出目录当作必填输入，需手动补齐

@@ -50,7 +50,21 @@ class BlePeripheral(
     private val manager = context.getSystemService(BluetoothManager::class.java)
     private val adapter: BluetoothAdapter? = manager?.adapter
     private var server: BluetoothGattServer? = null
-    private var advertiseCallback: AdvertiseCallback? = null
+    private val advertiseCallback = object : AdvertiseCallback() {
+        override fun onStartSuccess(settingsInEffect: AdvertiseSettings?) {
+            Log.d(TAG, "advertising started")
+        }
+
+        override fun onStartFailure(errorCode: Int) {
+            // 断开后立即重启广播时系统可能尚未释放上一次广播，忽略即可。
+            if (errorCode == AdvertiseCallback.ADVERTISE_FAILED_ALREADY_STARTED) {
+                Log.d(TAG, "advertising already active")
+                return
+            }
+            Log.w(TAG, "advertising failed: $errorCode")
+            onLinkStateChange("广播失败：$errorCode")
+        }
+    }
     private var connectedDevice: BluetoothDevice? = null
     private val localKeys: KeyPair = PhoneIdentity.identity(context)
     private val preferences = BridgePrefs(context.bridgeDataStore)
@@ -132,11 +146,19 @@ class BlePeripheral(
         }
         Log.d(TAG, "addService result=$result")
 
+        onLinkStateChange("等待手表连接")
+        startAdvertising()
+    }
+
+    /**
+     * 广播必须能重复启动：系统在建立 GATT 连接后会停止广播，
+     * 断开后若不显式重启，手表将永远扫不到手机，表现为「重连失败」。
+     */
+    private fun startAdvertising() {
         val advertiser = adapter?.bluetoothLeAdvertiser ?: run {
             onLinkStateChange("蓝牙不可用")
             return
         }
-        onLinkStateChange("等待手表连接")
         val settings = AdvertiseSettings.Builder()
             .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY)
             .setConnectable(true)
@@ -147,26 +169,19 @@ class BlePeripheral(
             .addServiceUuid(ParcelUuid(BleUuids.SERVICE))
             .setIncludeDeviceName(false)
             .build()
-        advertiseCallback = object : AdvertiseCallback() {
-            override fun onStartSuccess(settingsInEffect: AdvertiseSettings?) {
-                Log.d(TAG, "advertising started")
-            }
-
-            override fun onStartFailure(errorCode: Int) {
-                Log.w(TAG, "advertising failed: $errorCode")
-                onLinkStateChange("广播失败：$errorCode")
-            }
+        try {
+            advertiser.startAdvertising(settings, data, advertiseCallback)
+        } catch (e: SecurityException) {
+            Log.w(TAG, "startAdvertising denied: ${e.message}")
         }
-        advertiser.startAdvertising(settings, data, advertiseCallback)
     }
 
     fun stop() {
         try {
-            advertiseCallback?.let { adapter?.bluetoothLeAdvertiser?.stopAdvertising(it) }
+            adapter?.bluetoothLeAdvertiser?.stopAdvertising(advertiseCallback)
         } catch (e: SecurityException) {
             Log.w(TAG, "stopAdvertising denied: ${e.message}")
         }
-        advertiseCallback = null
         try {
             server?.close()
         } catch (e: SecurityException) {
@@ -298,6 +313,8 @@ class BlePeripheral(
                 pendingFingerprint = null
                 pendingKey = null
                 onLinkStateChange("等待手表连接")
+                // 断开后系统可能已停止广播，必须重启，否则手表重连时扫不到手机。
+                startAdvertising()
             }
         }
 

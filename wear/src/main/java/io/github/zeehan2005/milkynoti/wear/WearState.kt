@@ -4,9 +4,15 @@ import io.github.zeehan2005.milkynoti.protocol.AlertProfile
 import io.github.zeehan2005.milkynoti.protocol.BridgeMessage
 import io.github.zeehan2005.milkynoti.protocol.NotifAction
 import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 
 data class NotifItem(
     val key: String,
@@ -21,7 +27,26 @@ data class NotifItem(
 
 object WearState {
     val items = MutableStateFlow<List<NotifItem>>(emptyList())
-    val connection = MutableStateFlow("未连接")
+
+    private val _connection = MutableStateFlow("未连接")
+    val connection = _connection.asStateFlow()
+
+    /**
+     * 只要尚未建立加密会话，就视为未连接。
+     * 把“已连接”标题和详细状态绑定在同一个值上，避免出现
+     * “已连接”却显示“订阅特征值”这种自相矛盾的状态。
+     */
+    val connected: StateFlow<Boolean> = _connection.map { it == "已加密连接" }
+        .stateIn(
+            scope = MainScope(),
+            started = SharingStarted.Eagerly,
+            initialValue = false,
+        )
+
+    fun setConnection(value: String) {
+        _connection.value = value
+    }
+
     val fingerprint = MutableStateFlow<String?>(null)
     val pairingReady = MutableStateFlow(false)
     val alerting = MutableStateFlow<NotifItem?>(null)

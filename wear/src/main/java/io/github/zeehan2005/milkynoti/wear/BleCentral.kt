@@ -79,57 +79,85 @@ class BleCentral(private val context: Context) {
     private var reconnectJob: Job? = null
     private var resumeJob: Job? = null
     private var handshakeJob: Job? = null
+    private var connectionJob: Job? = null
+    private var reconnectAttempts = 0
+    private var handshakeAttempts = 0
 
-    fun start() {
+    private fun clearGatt() {
+        try {
+            gatt?.close()
+        } catch (e: SecurityException) {
+            Log.w(TAG, "close denied: ${e.message}")
+        }
+        gatt = null
+        pairChar = null
+        ctrlChar = null
+        notifyChar = null
+        actionChar = null
+        mtu = 23
+    }
+
+    fun start(resetBackoff: Boolean = true) {
         // 从 stop() 恢复时确保 scope 可用。
         if (!scope.isActive) scope = newScope()
         reconnectJob?.cancel()
         reconnectJob = null
+        if (resetBackoff) reconnectAttempts = 0
+        // 每次启动扫描都从干净的链路状态开始，避免上一次残留的 session/offerSent 跳过握手。
+        session = null
+        pendingKey = null
+        pendingPeerPublic = null
+        rxCounter = 0
+        reassembler = FrameReassembler()
+        offerSent = false
+        handshakeAttempts = 0
+        resetSubscriptions()
         val scanner = adapter?.bluetoothLeScanner ?: run {
-            WearState.connection.value = "蓝牙不可用"
+            WearState.setConnection("蓝牙不可用")
+            scheduleReconnect()
             return
         }
-        // 优先按已记住的地址扫描，识别到同一台手机后直接连接，无需手动操作。
-        val known = WearPrefs.peerAddress(context)
-        startScan(known)
+        // 手机 BLE 地址通常是随机地址且会轮换，按地址过滤会漏掉设备；
+        // 只按服务 UUID 扫描，配对身份仍由指纹校验保证。
+        startScan()
     }
 
-    private fun startScan(knownAddress: String?) {
+    private fun startScan() {
         if (isScanning) return
         val scanner = adapter?.bluetoothLeScanner ?: run {
-            WearState.connection.value = "蓝牙不可用"
+            WearState.setConnection("蓝牙不可用")
+            scheduleReconnect()
             return
         }
-        val filters = if (knownAddress != null) {
-            listOf(
-                ScanFilter.Builder()
-                    .setServiceUuid(ParcelUuid(BleUuids.SERVICE))
-                    .setDeviceAddress(knownAddress)
-                    .build(),
-            )
-        } else {
-            listOf(ScanFilter.Builder().setServiceUuid(ParcelUuid(BleUuids.SERVICE)).build())
-        }
+        val filters = listOf(ScanFilter.Builder().setServiceUuid(ParcelUuid(BleUuids.SERVICE)).build())
         val settings = ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build()
-        WearState.connection.value = if (knownAddress != null) "正在连接已配对手机" else "正在扫描手机"
+        WearState.setConnection("正在扫描手机")
         isScanning = true
-        scanner.startScan(filters, settings, scanCallback)
+        try {
+            scanner.startScan(filters, settings, scanCallback)
+        } catch (e: SecurityException) {
+            Log.w(TAG, "startScan denied: ${e.message}")
+            isScanning = false
+            WearState.setConnection("缺少蓝牙权限")
+            scheduleReconnect()
+            return
+        }
 
-        // 已配对手机不在附近时退回普通扫描，允许换新手机配对。
+        // 扫描可能因系统限制或蓝牙波动静默停止，定期重启保证重连能持续尝试。
         scanFallbackJob?.cancel()
-        if (knownAddress != null) {
-            scanFallbackJob = scope.launch {
-                delay(10_000)
-                if (isScanning) {
-                    Log.d(TAG, "known phone not found, falling back to open scan")
-                    stopScan()
-                    startScan(null)
-                }
+        scanFallbackJob = scope.launch {
+            delay(15_000)
+            if (isScanning) {
+                Log.d(TAG, "scan watchdog: restarting scan")
+                stopScan()
+                startScan()
             }
         }
     }
 
     private fun stopScan() {
+        scanFallbackJob?.cancel()
+        scanFallbackJob = null
         if (!isScanning) return
         try {
             adapter?.bluetoothLeScanner?.stopScan(scanCallback)
@@ -137,25 +165,21 @@ class BleCentral(private val context: Context) {
             Log.w(TAG, "stopScan denied: ${e.message}")
         }
         isScanning = false
-        scanFallbackJob?.cancel()
-        scanFallbackJob = null
     }
 
     fun stop() {
         stopScan()
         reconnectJob?.cancel()
         reconnectJob = null
+        reconnectAttempts = 0
         resumeJob?.cancel()
         resumeJob = null
         handshakeJob?.cancel()
         handshakeJob = null
+        connectionJob?.cancel()
+        connectionJob = null
         scope.cancel()
-        try {
-            gatt?.close()
-        } catch (e: SecurityException) {
-            Log.w(TAG, "close denied: ${e.message}")
-        }
-        gatt = null
+        clearGatt()
         session = null
         pendingKey = null
         rxCounter = 0
@@ -163,7 +187,7 @@ class BleCentral(private val context: Context) {
         offerSent = false
         resetSubscriptions()
         WearState.pairingReady.value = false
-        WearState.connection.value = "未连接"
+        WearState.setConnection("未连接")
     }
 
     /** 忘记手机：清除配对记录并断开当前连接，随后开放扫描等待新配对。 */
@@ -174,15 +198,33 @@ class BleCentral(private val context: Context) {
         start()
     }
 
-    /** 断线后自动重连已识别的手机，不需要用户点「重新连接」。 */
+    /** 断线/失败后自动重连，退避重试直到成功；不需要用户点「重新连接」。 */
     private fun scheduleReconnect() {
         if (!scope.isActive) return
+        // 不能因为已有一个重试任务在等待就跳过清理：旧 session 残留会让新连接跳过握手。
         reconnectJob?.cancel()
+        stopScan()
+        resumeJob?.cancel()
+        handshakeJob?.cancel()
+        connectionJob?.cancel()
+        clearGatt()
+        session = null
+        pendingKey = null
+        pendingPeerPublic = null
+        rxCounter = 0
+        reassembler = FrameReassembler()
+        offerSent = false
+        handshakeAttempts = 0
+        resetSubscriptions()
+        WearState.pairingReady.value = false
+        val attempt = ++reconnectAttempts
+        val delayMs = (2_000L + (attempt - 1) * 2_000L).coerceAtMost(30_000L)
+        WearState.setConnection(if (attempt == 1) "连接失败，正在重试" else "连接失败，${delayMs / 1000} 秒后重试")
         reconnectJob = scope.launch {
-            delay(2_500)
+            delay(delayMs)
             if (!scope.isActive || gatt != null || isScanning) return@launch
-            Log.d(TAG, "auto reconnecting")
-            start()
+            Log.d(TAG, "auto reconnecting (attempt $attempt)")
+            start(resetBackoff = false)
         }
     }
 
@@ -213,27 +255,33 @@ class BleCentral(private val context: Context) {
         override fun onScanResult(callbackType: Int, result: ScanResult?) {
             val device = result?.device ?: return
             stopScan()
-            WearState.connection.value = "正在连接"
+            WearState.setConnection("正在连接")
             Log.d(TAG, "scan found device=${device.address}")
-            gatt = try {
+            val connection = try {
                 device.connectGatt(context, false, gattCallback)
             } catch (e: SecurityException) {
                 Log.w(TAG, "connectGatt denied: ${e.message}")
-                WearState.connection.value = "缺少蓝牙权限"
+                WearState.setConnection("缺少蓝牙权限")
                 null
             }
+            if (connection == null) {
+                scheduleReconnect()
+                return
+            }
+            gatt = connection
         }
 
         override fun onScanFailed(errorCode: Int) {
             isScanning = false
-            WearState.connection.value = "扫描失败：$errorCode"
+            WearState.setConnection("扫描失败：$errorCode")
+            scheduleReconnect()
         }
     }
 
     private val gattCallback = object : BluetoothGattCallback() {
         override fun onConnectionStateChange(gatt: BluetoothGatt?, status: Int, newState: Int) {
             if (status != BluetoothGatt.GATT_SUCCESS) {
-                WearState.connection.value = "连接失败：$status"
+                WearState.setConnection("连接失败：$status")
                 resumeJob?.cancel()
                 scheduleReconnect()
                 return
@@ -242,11 +290,21 @@ class BleCentral(private val context: Context) {
                 gatt?.device?.address?.let { WearPrefs.setPeerAddress(context, it) }
                 reconnectJob?.cancel()
                 reconnectJob = null
-                WearState.connection.value = "正在协商 MTU"
+                WearState.setConnection("连接已建立，等待服务")
                 try {
                     gatt?.requestMtu(517)
                 } catch (e: SecurityException) {
                     Log.w(TAG, "requestMtu denied: ${e.message}")
+                    scheduleReconnect()
+                }
+                // 若 MTU/服务发现/订阅回调丢失，不能永远停在中间状态。
+                connectionJob?.cancel()
+                connectionJob = scope.launch {
+                    delay(8_000)
+                    if (session == null && gatt != null) {
+                        Log.w(TAG, "connection setup timeout at ${WearState.connection.value}, reconnecting")
+                        scheduleReconnect()
+                    }
                 }
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
                 session = null
@@ -258,31 +316,35 @@ class BleCentral(private val context: Context) {
                 handshakeJob?.cancel()
                 resetSubscriptions()
                 WearState.pairingReady.value = false
-                WearState.connection.value = "连接断开"
+                WearState.setConnection("连接断开")
                 scheduleReconnect()
             }
         }
 
         override fun onMtuChanged(gatt: BluetoothGatt?, mtu: Int, status: Int) {
-            if (status == BluetoothGatt.GATT_SUCCESS) {
+            if (status != BluetoothGatt.GATT_SUCCESS) {
+                Log.w(TAG, "MTU request failed: $status, continuing with default")
+            } else {
                 this@BleCentral.mtu = mtu
-                try {
-                    gatt?.discoverServices()
-                } catch (e: SecurityException) {
-                    Log.w(TAG, "discoverServices denied: ${e.message}")
-                }
+            }
+            try {
+                gatt?.discoverServices()
+            } catch (e: SecurityException) {
+                Log.w(TAG, "discoverServices denied: ${e.message}")
             }
         }
 
         override fun onServicesDiscovered(gatt: BluetoothGatt?, status: Int) {
             if (status != BluetoothGatt.GATT_SUCCESS) {
                 Log.e(TAG, "service discovery failed: $status")
+                scheduleReconnect()
                 return
             }
             val service = gatt?.getService(BleUuids.SERVICE)
             if (service == null) {
                 Log.e(TAG, "service ${BleUuids.SERVICE} not found")
-                WearState.connection.value = "未找到桥接服务"
+                WearState.setConnection("未找到桥接服务")
+                scheduleReconnect()
                 return
             }
             pairChar = service.getCharacteristic(BleUuids.PAIR)
@@ -296,12 +358,14 @@ class BleCentral(private val context: Context) {
             val subscribeTargets = listOfNotNull(pairChar, ctrlChar, notifyChar)
             if (subscribeTargets.isEmpty()) {
                 Log.e(TAG, "no subscribable characteristics")
-                WearState.connection.value = "未找到可订阅特征值"
+                WearState.setConnection("未找到可订阅特征值")
+                scheduleReconnect()
                 return
             }
             // 每次重新发现服务都视为新链路，重置握手状态，
             // 否则上一次连接残留的 offerSent 会让本次不再发起握手。
             offerSent = false
+            handshakeAttempts = 0
             handshakeJob?.cancel()
             resumeJob?.cancel()
             beginSubscriptions(subscribeTargets)
@@ -347,7 +411,7 @@ class BleCentral(private val context: Context) {
     private fun beginSubscriptions(targets: List<BluetoothGattCharacteristic>) {
         subscribeQueue.clear()
         subscribeQueue.addAll(targets)
-        WearState.connection.value = "订阅特征值"
+        WearState.setConnection("订阅特征值")
         subscribeNext()
     }
 
@@ -357,7 +421,7 @@ class BleCentral(private val context: Context) {
         if (characteristic == null) {
             pendingCccdUuid = null
             pendingCccdToken++
-            Log.d(TAG, "all CCCD writes finished")
+            Log.d(TAG, "all CCCD writes finished offerSent=$offerSent session=${session != null}")
             startHandshake()
             return
         }
@@ -410,26 +474,48 @@ class BleCentral(private val context: Context) {
 
     /** 已保存过手机公钥时先请求恢复会话，超时或没有记录才走完整配对。 */
     private fun startHandshake() {
-        if (offerSent || session != null) return
+        // CCCD 订阅完成意味着当前 GATT 链路已经就绪。旧链路残留的 session/offerSent
+        // 曾让这里直接 return，界面则永远停在“订阅特征值”，手机端收不到任何写请求。
+        if (session != null) {
+            Log.w(TAG, "clearing stale session before handshake")
+            session = null
+        }
+        if (offerSent) {
+            Log.w(TAG, "resetting stale offerSent before handshake")
+            offerSent = false
+        }
+        // 订阅已完成，连接阶段看门狗不再适用；后续由握手看门狗接管。
+        connectionJob?.cancel()
         offerSent = true
         handshakeJob?.cancel()
         handshakeJob = scope.launch {
-            // 握手整体看门狗：重连期间链路反复抖动时，避免 offerSent 残留导致永远不再尝试。
+            // 握手整体看门狗：同一条链路反复失败时改走重连，避免永远停在配对界面。
             delay(8_000)
-            if (session == null) {
-                Log.w(TAG, "handshake incomplete after 8s, retrying")
-                resumeJob?.cancel()
-                offerSent = false
-                startHandshake()
+            if (session != null || !scope.isActive) return@launch
+            handshakeAttempts++
+            resumeJob?.cancel()
+            if (handshakeAttempts >= 3) {
+                Log.w(TAG, "handshake stuck after $handshakeAttempts attempts, reconnecting")
+                scheduleReconnect()
+                return@launch
             }
+            Log.w(TAG, "handshake incomplete after 8s, retrying")
+            offerSent = false
+            startHandshake()
         }
         if (WearPrefs.peerPublicKey(context) == null) {
             sendPairOffer()
             return
         }
         Log.d(TAG, "sending SessionResume")
-        pairChar?.let { write(it, MessageCodec.encode(BridgeMessage.SessionResume(0))) }
-        WearState.connection.value = "恢复会话"
+        val pair = pairChar
+        if (pair == null) {
+            Log.w(TAG, "pair characteristic missing, falling back to PairOffer")
+            sendPairOffer()
+            return
+        }
+        write(pair, MessageCodec.encode(BridgeMessage.SessionResume(0)))
+        WearState.setConnection("恢复会话")
         resumeJob?.cancel()
         resumeJob = scope.launch {
             delay(2_000)
@@ -449,7 +535,7 @@ class BleCentral(private val context: Context) {
         val bytes = MessageCodec.encode(offer)
         Log.d(TAG, "send PairOffer fp=${offer.fingerprint} size=${bytes.size}")
         pairChar?.let { write(it, bytes) }
-        WearState.connection.value = "等待配对确认"
+        WearState.setConnection("等待配对确认")
         scope.launch {
             repeat(3) { attempt ->
                 delay(1500)
@@ -488,7 +574,7 @@ class BleCentral(private val context: Context) {
                 val shared = Crypto.ecdh(localKeys.private, peer)
                 pendingKey = Crypto.deriveSessionKey(shared, localKeys.public.encoded, offer.publicKey)
                 WearState.fingerprint.value = Crypto.fingerprint(offer.publicKey)
-                WearState.connection.value = "等待手机确认配对"
+                WearState.setConnection("等待手机确认配对")
                 Log.d(TAG, "phone offer fp=${offer.fingerprint}, pendingKey ready")
             }
             BleUuids.CTRL -> {
@@ -507,9 +593,11 @@ class BleCentral(private val context: Context) {
                         )
                         session = SessionState(message.sessionId, key)
                         rxCounter = 0
+                        reconnectAttempts = 0
+                        handshakeAttempts = 0
                         reassembler = FrameReassembler()
                         WearState.pairingReady.value = true
-                        WearState.connection.value = "已加密连接"
+                        WearState.setConnection("已加密连接")
                         Log.d(TAG, "session resumed id=${message.sessionId}")
                     }
                     is BridgeMessage.PairConfirm -> {
@@ -521,8 +609,11 @@ class BleCentral(private val context: Context) {
                         pendingPeerPublic?.let { WearPrefs.setPeerPublicKey(context, it) }
                         session = SessionState(message.sessionId, key)
                         rxCounter = 0
+                        reconnectAttempts = 0
+                        handshakeAttempts = 0
+                        reassembler = FrameReassembler()
                         WearState.pairingReady.value = true
-                        WearState.connection.value = "已加密连接"
+                        WearState.setConnection("已加密连接")
                         Log.d(TAG, "session ${message.sessionId} ready")
                     }
                     else -> Log.w(TAG, "unexpected CTRL message: $message")

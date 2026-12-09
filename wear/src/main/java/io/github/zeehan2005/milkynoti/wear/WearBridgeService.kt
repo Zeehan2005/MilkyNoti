@@ -168,7 +168,7 @@ class WearBridgeService : Service() {
             svc.central.stop()
             svc.mirrored.clear()
             WearState.clear()
-            WearState.connection.value = "正在扫描手机"
+            WearState.setConnection("正在扫描手机")
             svc.central.start()
         }
 

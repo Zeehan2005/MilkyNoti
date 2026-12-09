@@ -43,10 +43,14 @@ import androidx.wear.compose.material3.AlertDialogDefaults
 import androidx.wear.compose.material3.AppCard
 import androidx.wear.compose.material3.AppScaffold
 import androidx.wear.compose.material3.ButtonDefaults
+import androidx.wear.compose.material3.CardDefaults
 import androidx.wear.compose.material3.CompactButton
+import androidx.wear.compose.material3.CompactButtonDefaults
 import androidx.wear.compose.material3.Icon
 import androidx.wear.compose.material3.IconButton
+import androidx.wear.compose.material3.IconButtonDefaults
 import androidx.wear.compose.material3.ListHeader
+import androidx.wear.compose.material3.ListHeaderDefaults
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.OpenOnPhoneDialog
 import androidx.wear.compose.material3.OutlinedButton
@@ -82,6 +86,7 @@ fun WearApp() {
     val context = LocalContext.current
     val notifications by WearState.items.collectAsState()
     val connection by WearState.connection.collectAsState()
+    val connected by WearState.connected.collectAsState()
     val alerting by WearState.alerting.collectAsState()
     var selected by remember { mutableStateOf<NotifItem?>(null) }
     var showOpenOnPhone by remember { mutableStateOf(false) }
@@ -140,6 +145,7 @@ fun WearApp() {
                 NotificationListScreen(
                     notifications = notifications,
                     connection = connection,
+                    connected = connected,
                     onSelect = {
                         selected = it
                         navController.navigate(RouteDetail)
@@ -203,6 +209,7 @@ fun WearApp() {
 private fun NotificationListScreen(
     notifications: List<NotifItem>,
     connection: String,
+    connected: Boolean,
     onSelect: (NotifItem) -> Unit,
     onDismiss: (NotifItem) -> Unit,
     onSettings: () -> Unit,
@@ -221,14 +228,14 @@ private fun NotificationListScreen(
             ),
         ) {
             item {
-                ListHeader(
-                    transformation = SurfaceTransformation(transformationSpec),
+                ConnectionCard(
+                    connection = connection,
+                    connected = connected,
                     modifier = Modifier
-                        .transformedHeight(this, transformationSpec)
-                        .animateItem(),
-                ) {
-                    Text("通知")
-                }
+                        .minimumVerticalContentPadding(
+                            CardDefaults.minimumVerticalListContentPadding
+                        ),
+                )
             }
 
             item {
@@ -237,22 +244,39 @@ private fun NotificationListScreen(
                     icon = { Icon(Icons.Filled.Settings, contentDescription = null) },
                     label = { Text("设置") },
                     modifier = Modifier
+                        .minimumVerticalContentPadding(
+                            CompactButtonDefaults.minimumVerticalListContentPadding
+                        )
                         .transformedHeight(this, transformationSpec)
                         .animateItem(),
                     transformation = SurfaceTransformation(transformationSpec),
                 )
             }
 
-            if (notifications.isEmpty()) {
-                item {
-                    EmptyNotificationCard(connection)
+            item {
+                ListHeader(
+                    transformation = SurfaceTransformation(transformationSpec),
+                    modifier = Modifier
+                        .minimumVerticalContentPadding(
+                            ListHeaderDefaults.minimumTopListContentPadding,
+                            ListHeaderDefaults.minimumBottomListContentPadding,
+                        )
+                        .transformedHeight(this, transformationSpec)
+                        .animateItem(),
+                ) {
+                    Text("通知")
                 }
-            } else {
+            }
+
+            if (notifications.isNotEmpty()) {
                 items(notifications, key = { it.key }) { notification ->
                     NotificationCard(
                         item = notification,
                         transformation = SurfaceTransformation(transformationSpec),
                         modifier = Modifier
+                            .minimumVerticalContentPadding(
+                                CardDefaults.minimumVerticalListContentPadding
+                            )
                             .fillMaxWidth()
                             .transformedHeight(this, transformationSpec)
                             .animateItem(),
@@ -262,6 +286,18 @@ private fun NotificationListScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ConnectionCard(connection: String, connected: Boolean, modifier: Modifier = Modifier) {
+    AppCard(
+        appName = { Text("MilkyNoti") },
+        title = { Text(if (connected) "已连接" else "未连接") },
+        time = { },
+        modifier = modifier,
+    ) {
+        Text(connection)
     }
 }
 
@@ -361,6 +397,9 @@ private fun DetailScreen(
                     colors = ButtonDefaults.outlinedButtonColors(),
                     border = ButtonDefaults.outlinedButtonBorder(enabled = true),
                     modifier = Modifier
+                        .minimumVerticalContentPadding(
+                            CompactButtonDefaults.minimumVerticalListContentPadding
+                        )
                         .transformedHeight(this, transformationSpec)
                         .animateItem(),
                     transformation = SurfaceTransformation(transformationSpec),
@@ -395,6 +434,9 @@ private fun DetailScreen(
                         )
                     },
                     modifier = Modifier
+                        .minimumVerticalContentPadding(
+                            CardDefaults.minimumVerticalListContentPadding
+                        )
                         .transformedHeight(this, transformationSpec)
                         .animateItem(),
                     transformation = SurfaceTransformation(transformationSpec),
@@ -414,6 +456,9 @@ private fun DetailScreen(
                             onDone()
                         },
                         modifier = Modifier
+                            .minimumVerticalContentPadding(
+                                ButtonDefaults.minimumVerticalListContentPadding
+                            )
                             .fillMaxWidth()
                             .transformedHeight(this, transformationSpec)
                             .animateItem(),
@@ -431,6 +476,9 @@ private fun DetailScreen(
                         onDone()
                     },
                     modifier = Modifier
+                        .minimumVerticalContentPadding(
+                            ButtonDefaults.minimumVerticalListContentPadding
+                        )
                         .fillMaxWidth()
                         .transformedHeight(this, transformationSpec)
                         .animateItem(),
@@ -447,6 +495,9 @@ private fun DetailScreen(
                         onOpenOnPhone()
                     },
                     modifier = Modifier
+                        .minimumVerticalContentPadding(
+                            ButtonDefaults.minimumVerticalListContentPadding
+                        )
                         .fillMaxWidth()
                         .transformedHeight(this, transformationSpec)
                         .animateItem(),
@@ -483,6 +534,9 @@ private fun SettingsScreen(onBack: () -> Unit, onForget: () -> Unit) {
                 IconButton(
                     onClick = onBack,
                     modifier = Modifier
+                        .minimumVerticalContentPadding(
+                            IconButtonDefaults.minimumVerticalListContentPadding
+                        )
                         .transformedHeight(this, transformationSpec)
                         .animateItem(),
                 ) {
@@ -494,6 +548,10 @@ private fun SettingsScreen(onBack: () -> Unit, onForget: () -> Unit) {
                 ListHeader(
                     transformation = SurfaceTransformation(transformationSpec),
                     modifier = Modifier
+                        .minimumVerticalContentPadding(
+                            ListHeaderDefaults.minimumTopListContentPadding,
+                            ListHeaderDefaults.minimumBottomListContentPadding,
+                        )
                         .transformedHeight(this, transformationSpec)
                         .animateItem(),
                 ) {
@@ -511,6 +569,9 @@ private fun SettingsScreen(onBack: () -> Unit, onForget: () -> Unit) {
                     label = { Text("手机使用时静音") },
                     secondaryLabel = { Text("手机亮屏使用中时不震动") },
                     modifier = Modifier
+                        .minimumVerticalContentPadding(
+                            ButtonDefaults.minimumVerticalListContentPadding
+                        )
                         .fillMaxWidth()
                         .transformedHeight(this, transformationSpec)
                         .animateItem(),
@@ -525,6 +586,9 @@ private fun SettingsScreen(onBack: () -> Unit, onForget: () -> Unit) {
                     title = { Text("忘记已配对手机") },
                     appImage = { Icon(Icons.Filled.Delete, contentDescription = null) },
                     modifier = Modifier
+                        .minimumVerticalContentPadding(
+                            CardDefaults.minimumVerticalListContentPadding
+                        )
                         .fillMaxWidth()
                         .transformedHeight(this, transformationSpec)
                         .animateItem(),
